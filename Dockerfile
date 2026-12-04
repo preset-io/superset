@@ -360,6 +360,8 @@ RUN --mount=type=cache,target=${SUPERSET_HOME}/.cache/uv \
 # FROM lean, which is already past that arg. Chromium ships for both
 # linux/amd64 and linux/arm64, so this works on multi-platform builds.
 # See the INCLUDE_CHROMIUM step in python-common for --use-openssl-ca.
+# libatomic1 is required by the Node driver bundled with the playwright wheel.
+RUN /app/docker/apt-install.sh libatomic1
 RUN --mount=type=cache,target=${SUPERSET_HOME}/.cache/uv \
     uv pip install playwright \
     && playwright install-deps \
