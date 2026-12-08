@@ -147,7 +147,13 @@ def log_provider_failure(
     ):
         logger.error("%s", message)
         return
-    logger.error(
+    # Callers of log_provider_failure already recover gracefully (e.g. the
+    # configuration-schema endpoint falls back to the base schema and returns
+    # 200 with a warning), so this is a degraded-but-handled condition, not a
+    # server fault. Logging it at ERROR sends every customer-config problem
+    # (bad credentials, unreachable warehouse, etc.) to Sentry as a hard
+    # error; WARNING keeps it in the logs without paging on it.
+    logger.warning(
         "%s (%s.%s)", message, type(error).__module__, type(error).__qualname__
     )
     logger.debug(message, exc_info=(type(error), error, error.__traceback__))
