@@ -336,7 +336,7 @@ class ReportScheduleDAO(BaseDAO[ReportSchedule]):
                 .all()
             )
         except ProgrammingError:
-            db.session.rollback()
+            db.session.rollback()  # pylint: disable=consider-using-transaction
             logger.warning(
                 "Could not query active report schedules; the report_schedule "
                 "table may be missing or inaccessible for this tenant",
