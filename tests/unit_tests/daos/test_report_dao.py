@@ -19,6 +19,7 @@ from __future__ import annotations
 from unittest.mock import patch
 
 import pytest
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm.session import Session
 
 from superset.daos.report import ReportScheduleDAO
@@ -49,6 +50,41 @@ def _create_report(
     session.add(report)
     session.flush()
     return report
+
+
+def test_find_active_returns_active_reports(
+    session: Session,
+) -> None:
+    active = _create_report(session, "active-report")
+    active.active = True
+    inactive = _create_report(session, "inactive-report")
+    inactive.active = False
+    session.flush()
+
+    results = ReportScheduleDAO.find_active()
+
+    assert [report.name for report in results] == ["active-report"]
+
+
+def test_find_active_returns_empty_and_rolls_back_on_programming_error(
+    session: Session,
+) -> None:
+    """A tenant whose DB is missing the report_schedule table (or denies
+    access to it) raises a ProgrammingError (e.g. psycopg2's UndefinedTable
+    or InsufficientPrivilege). The periodic scheduler task shouldn't crash
+    for that tenant; find_active should log a warning, roll back, and
+    return an empty list so the caller just no-ops."""
+    with (
+        patch(
+            "superset.daos.report.db.session.query",
+            side_effect=ProgrammingError("SELECT ...", {}, Exception("boom")),
+        ),
+        patch("superset.daos.report.db.session.rollback") as mock_rollback,
+    ):
+        results = ReportScheduleDAO.find_active()
+
+    assert results == []
+    mock_rollback.assert_called_once()
 
 
 def test_find_by_extra_metadata_returns_matching_reports(
