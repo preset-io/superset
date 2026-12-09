@@ -156,6 +156,7 @@ from superset.views.base_api import (
     statsd_metrics,
     validate_feature_flags,
 )
+from superset.views.error_handling import command_exception_response
 from superset.views.filters import (
     BaseFilterRelatedUsers,
     FilterRelatedUsers,
@@ -1792,7 +1793,15 @@ class ChartRestApi(SoftDeleteApiMixin, BaseSupersetModelRestApi):
             ssh_tunnel_private_keys=ssh_tunnel_private_keys,
             ssh_tunnel_priv_key_passwords=ssh_tunnel_priv_key_passwords,
         )
-        command.run()
+        try:
+            command.run()
+        except CommandException as ex:
+            # Return the same well-formed error body as the global
+            # CommandException handler for expected, client-caused failures
+            # (e.g. "already exists, pass overwrite=true") instead of
+            # letting them fall through to the 500/WARNING-with-exc_info
+            # catch-all.
+            return command_exception_response(ex)
         return self.response(200, message="OK")
 
     @expose("/<uuid_str>/versions/", methods=("GET",))
