@@ -22,6 +22,7 @@ from typing import Any, cast, Literal
 
 from flask import current_app
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import selectinload
 
 from superset.daos.base import BaseDAO, ColumnOperator, ColumnOperatorEnum
@@ -319,12 +320,29 @@ class ReportScheduleDAO(BaseDAO[ReportSchedule]):
     def find_active() -> list[ReportSchedule]:
         """
         Find all active reports.
+
+        Some tenants' databases can drift out of sync with the expected schema
+        (e.g. a missing ``report_schedule`` table) or have restricted grants
+        (e.g. ``permission denied for table report_schedule``). Either shows up
+        as a ``ProgrammingError`` from the underlying DB-API driver. Since this
+        is called from the periodic ``reports.scheduler`` celery task, a single
+        tenant in that state shouldn't crash the whole scheduler run; log a
+        warning and no-op for that tenant instead.
         """
-        return (
-            db.session.query(ReportSchedule)
-            .filter(ReportSchedule.active.is_(True))
-            .all()
-        )
+        try:
+            return (
+                db.session.query(ReportSchedule)
+                .filter(ReportSchedule.active.is_(True))
+                .all()
+            )
+        except ProgrammingError:
+            db.session.rollback()  # pylint: disable=consider-using-transaction
+            logger.warning(
+                "Could not query active report schedules; the report_schedule "
+                "table may be missing or inaccessible for this tenant",
+                exc_info=True,
+            )
+            return []
 
     @staticmethod
     def find_last_success_log(
