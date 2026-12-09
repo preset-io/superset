@@ -107,6 +107,28 @@ def json_error_response(
     )
 
 
+def command_exception_response(ex: CommandException) -> FlaskResponse:
+    """
+    Build the standard JSON error response for a ``CommandException``.
+
+    This is shared between the global ``CommandException`` error handler and
+    API endpoints that catch a ``CommandException`` locally (e.g. an expected
+    validation failure) and return the same well-formed error body.
+    """
+    extra = ex.normalized_messages() if isinstance(ex, CommandInvalidError) else {}
+    return json_error_response(
+        [
+            SupersetError(
+                message=ex.message,
+                error_type=SupersetErrorType.GENERIC_COMMAND_ERROR,
+                level=get_error_level_from_status(ex.status),
+                extra=extra,
+            ),
+        ],
+        status=ex.status,
+    )
+
+
 def handle_ssh_tunnel_error(ex: sshtunnel.BaseSSHTunnelForwarderError) -> FlaskResponse:
     """
     Build the structured response for an unreachable/misconfigured SSH tunnel
