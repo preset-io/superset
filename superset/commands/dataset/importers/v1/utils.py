@@ -32,7 +32,7 @@ from flask import current_app as app
 from jinja2.exceptions import TemplateError
 from pandas.errors import OutOfBoundsDatetime
 from sqlalchemy import BigInteger, Boolean, Date, DateTime, Float, String, Text
-from sqlalchemy.exc import MultipleResultsFound
+from sqlalchemy.exc import IntegrityError, MultipleResultsFound
 from sqlalchemy.types import TypeEngine
 
 from superset import db, is_feature_enabled, security_manager
@@ -844,6 +844,21 @@ def import_dataset(  # noqa: C901
             "UUID. The import was aborted so it is not applied partially. "
             "Rename or delete the conflicting metric/column in the target "
             "instance, or remove the UUID from the uploaded file, and retry."
+        ) from ex
+    except IntegrityError as ex:
+        # A metric/column unique-constraint violation (table_id, name) that
+        # slipped past the lookup in ``ImportExportMixin.import_from_dict``
+        # and only surfaced at flush time -- e.g. two imports of the same
+        # bundle racing each other, or a concurrent edit landing between the
+        # lookup query and the flush. Either way there is no unmodified row
+        # to fall back to (same reasoning as ``ChildMultipleResultsFound``
+        # above), so fail the whole import instead of letting the raw
+        # ``IntegrityError`` surface as an unhandled 500.
+        raise ImportFailedError(
+            f"Dataset {config['table_name']!r} (uuid {config['uuid']}) "
+            "could not be imported because one of its metrics or columns "
+            "collided with an existing one during the import. This is usually "
+            "caused by a concurrent import of the same file. Please retry."
         ) from ex
     except MultipleResultsFound as ex:
         # Finding multiple results when importing a dataset only happens because initially  # noqa: E501
