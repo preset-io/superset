@@ -103,6 +103,14 @@ class ImportModelsCommand(BaseCommand):
             self._import(self._configs, self.overwrite, self.contents)
         except CommandException:
             raise
+        except ValidationError as ex:
+            # Validation failures (e.g. a dataset using a catalog the target
+            # connection does not allow) come from the user's bundle, so
+            # surface them as a 422 instead of a generic, Sentry-reported 500.
+            logger.warning("Import validation error: %s", ex)
+            raise CommandInvalidError(
+                f"Error importing {self.model_name}: {ex}", [ex]
+            ) from ex
         except Exception as ex:
             raise self.import_error() from ex
 
