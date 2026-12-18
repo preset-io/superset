@@ -42,8 +42,9 @@ from superset.commands.dashboard.importers.v1.utils import (
     update_id_refs,
 )
 from superset.commands.database.importers.v1.utils import import_database
+from superset.commands.dataset.exceptions import MultiCatalogDisabledValidationError
 from superset.commands.dataset.importers.v1.utils import import_dataset
-from superset.commands.exceptions import CommandException
+from superset.commands.exceptions import CommandException, CommandInvalidError
 from superset.commands.importers.v1 import ImportModelsCommand
 from superset.commands.importers.v1.utils import import_tag
 from superset.commands.theme.import_themes import import_theme
@@ -192,7 +193,20 @@ class ImportDashboardsCommand(ImportModelsCommand):
                 and config["database_uuid"] in database_ids
             ):
                 config["database_id"] = database_ids[config["database_uuid"]]
-                dataset = import_dataset(config, overwrite=overwrite_assets)
+                try:
+                    dataset = import_dataset(config, overwrite=overwrite_assets)
+                except MultiCatalogDisabledValidationError as ex:
+                    # The connection doesn't allow the catalog this dataset
+                    # references -- a legitimate rejection of the bundle's
+                    # contents, not a server fault. Surface it as a 422
+                    # (mirrors ImportDatasetsCommand._import for standalone
+                    # dataset imports) instead of letting it fall through to
+                    # the generic `except Exception` below, which would wrap
+                    # it in DashboardImportError (status 500).
+                    raise CommandInvalidError(
+                        "; ".join(str(message) for message in ex.messages),
+                        [ex],
+                    ) from ex
                 # Key on the bundle's own uuid, which is what the bundle's
                 # charts reference. An import that resolves onto an existing
                 # dataset by physical identity returns a row whose uuid

@@ -17,6 +17,7 @@
 
 import copy
 
+import pytest
 from pytest_mock import MockerFixture
 from sqlalchemy.orm.session import Session
 
@@ -26,6 +27,53 @@ from tests.unit_tests.fixtures.assets_configs import (
     databases_config,
     datasets_config,
 )
+
+
+def test_import_dashboard_surfaces_non_default_catalog_as_validation_error(
+    mocker: MockerFixture, session: Session
+) -> None:
+    """
+    A dataset in the bundle whose catalog the target connection doesn't allow
+    (``MultiCatalogDisabledValidationError``) must surface through the
+    dashboard import as a 422 ``CommandInvalidError``, not fall through to the
+    generic ``except Exception`` handler in ``ImportDashboardsCommand.run``
+    and get reported as an opaque ``DashboardImportError`` (status 500).
+
+    Regression test for SUPERSET-PYTHON-1EN4: the dataset import command
+    (``ImportDatasetsCommand._import``) already converts this validation
+    error into a 422; the dashboard import path lacked the equivalent catch.
+    """
+    from superset import db, security_manager
+    from superset.commands.dashboard.importers.v1 import ImportDashboardsCommand
+    from superset.commands.dataset.exceptions import (
+        MultiCatalogDisabledValidationError,
+    )
+    from superset.commands.exceptions import CommandInvalidError
+    from superset.models.dashboard import Dashboard
+
+    mocker.patch.object(security_manager, "can_access", return_value=True)
+
+    engine = db.session.get_bind()
+    Dashboard.metadata.create_all(engine)
+
+    mocker.patch(
+        "superset.commands.dashboard.importers.v1.import_dataset",
+        side_effect=MultiCatalogDisabledValidationError(),
+    )
+
+    configs = {
+        **copy.deepcopy(databases_config),
+        **copy.deepcopy(datasets_config),
+        **copy.deepcopy(charts_config_1),
+        **copy.deepcopy(dashboards_config_1),
+    }
+
+    with pytest.raises(CommandInvalidError) as excinfo:
+        ImportDashboardsCommand._import(configs, overwrite=True, overwrite_all=True)
+
+    assert "Only the default catalog is supported for this connection" in str(
+        excinfo.value
+    )
 
 
 def test_import_dashboard_overwrite_charts_and_datasets(
