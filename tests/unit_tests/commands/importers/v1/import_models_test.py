@@ -91,3 +91,37 @@ def test_validate_logs_non_mapping_errors_as_warning(
         _ImportThingsCommand({"metadata.yaml": METADATA}).validate()
 
     _assert_only_warnings(caplog, "Import validation error")
+
+
+def test_run_translates_validation_error_to_422() -> None:
+    """A ValidationError raised during _import (e.g. a disallowed catalog) is
+    the caller's fault: it must become a 422 CommandInvalidError, not the
+    500-status import_error."""
+    from superset.commands.dataset.exceptions import MultiCatalogDisabledValidationError
+
+    with (
+        patch.object(_ImportThingsCommand, "validate"),
+        patch.object(
+            _ImportThingsCommand,
+            "_import",
+            side_effect=MultiCatalogDisabledValidationError(),
+        ),
+        patch("superset.commands.importers.v1.db"),
+    ):
+        with pytest.raises(CommandInvalidError) as excinfo:
+            _ImportThingsCommand({}).run()
+
+    assert excinfo.value.status == 422
+    assert "catalog" in excinfo.value.normalized_messages()
+
+
+def test_run_still_wraps_unexpected_errors_as_500() -> None:
+    with (
+        patch.object(_ImportThingsCommand, "validate"),
+        patch.object(_ImportThingsCommand, "_import", side_effect=RuntimeError("x")),
+        patch("superset.commands.importers.v1.db"),
+    ):
+        with pytest.raises(ImportModelsCommand.import_error) as excinfo:
+            _ImportThingsCommand({}).run()
+
+    assert excinfo.value.status == 500
