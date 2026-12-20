@@ -66,7 +66,7 @@ jupyter-events==0.12.1
 jupyter-lsp==2.3.1
 jupyter-server==2.21.1
 jupyter-server-terminals==0.5.4
-jupyterlab==4.6.4
+jupyterlab==4.6.7
 jupyterlab-pygments==0.3.0
 jupyterlab-server==2.28.1
 jupyterlab-widgets==3.0.17
@@ -80,7 +80,7 @@ nbclient==0.11.0
 nbconvert==7.16.6
 nbformat==5.11.1
 nest-asyncio==1.6.0
-notebook==7.6.3
+notebook==7.6.6
 notebook-shim==0.2.4
 numpy==2.4.6
 overrides==7.7.0
@@ -118,7 +118,7 @@ soupsieve==2.10
 stack-data==0.6.3
 terminado==0.18.1
 tinycss2==1.5.1
-tornado==6.6
+tornado==6.6.2
 traitlets==5.16.1
 typing-extensions==4.16.0
 tzdata==2026.5
