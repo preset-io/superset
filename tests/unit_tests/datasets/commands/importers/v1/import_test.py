@@ -634,6 +634,10 @@ def test_import_dataset_metric_integrity_error_aborts_cleanly(
     from sqlalchemy.exc import IntegrityError
 
     mocker.patch.object(security_manager, "can_access", return_value=True)
+
+    engine = db.session.get_bind()
+    SqlaTable.metadata.create_all(engine)  # pylint: disable=no-member
+
     mocker.patch(
         "superset.commands.dataset.importers.v1.utils.SqlaTable.import_from_dict",
         side_effect=IntegrityError("INSERT INTO sql_metrics ...", {}, Exception()),
