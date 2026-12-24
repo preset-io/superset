@@ -103,7 +103,7 @@ pyparsing==3.3.3
 pyproj==3.7.2
 python-dateutil==3.0.0
 python-json-logger==4.2.0
-pyyaml==6.0.3
+pyyaml==6.0.5
 pyzmq==27.2.0
 referencing==0.37.0
 requests==2.32.4
