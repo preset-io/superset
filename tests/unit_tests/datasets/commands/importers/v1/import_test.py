@@ -622,6 +622,43 @@ def test_import_dataset_ambiguous_child_aborts_instead_of_half_applying(
     }
 
 
+def test_import_dataset_metric_integrity_error_aborts_cleanly(
+    mocker: MockerFixture, session: Session
+) -> None:
+    """
+    A unique-constraint violation that only surfaces at flush time (e.g. two
+    concurrent imports of the same bundle racing each other) must abort the
+    import with ``ImportFailedError``, not let the raw ``IntegrityError``
+    escape as an unhandled 500.
+    """
+    from sqlalchemy.exc import IntegrityError
+
+    mocker.patch.object(security_manager, "can_access", return_value=True)
+
+    engine = db.session.get_bind()
+    SqlaTable.metadata.create_all(engine)  # pylint: disable=no-member
+
+    mocker.patch(
+        "superset.commands.dataset.importers.v1.utils.SqlaTable.import_from_dict",
+        side_effect=IntegrityError("INSERT INTO sql_metrics ...", {}, Exception()),
+    )
+
+    config: dict[str, Any] = {
+        "table_name": "my_table",
+        "uuid": str(uuid.uuid4()),
+        "metrics": [{"metric_name": "cnt", "expression": "COUNT(*)"}],
+        "columns": [],
+        "database_uuid": str(uuid.uuid4()),
+        "database_id": 1,
+    }
+
+    with pytest.raises(ImportFailedError) as excinfo:
+        import_dataset(copy.deepcopy(config))
+
+    assert "my_table" in str(excinfo.value)
+    assert "collided with an existing one" in str(excinfo.value)
+
+
 def _dataset_config_with_children(
     metrics: list[dict[str, Any]],
     columns: list[dict[str, Any]],
