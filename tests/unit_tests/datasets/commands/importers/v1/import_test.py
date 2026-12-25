@@ -649,6 +649,7 @@ def test_import_dataset_metric_integrity_error_aborts_cleanly(
         "metrics": [{"metric_name": "cnt", "expression": "COUNT(*)"}],
         "columns": [],
         "database_uuid": str(uuid.uuid4()),
+        "database_id": 1,
     }
 
     with pytest.raises(ImportFailedError) as excinfo:
