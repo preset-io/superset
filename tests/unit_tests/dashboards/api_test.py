@@ -342,6 +342,7 @@ def test_import_overwrite_validation_does_not_reach_global_handler(
     clean 422 by ``command_exception_response`` without being logged as a warning
     by the global ``CommandException`` handler.
     """
+    from flask import Response
     from marshmallow import ValidationError
 
     from superset.commands.exceptions import CommandInvalidError
@@ -362,6 +363,7 @@ def test_import_overwrite_validation_does_not_reach_global_handler(
     warning = mocker.patch.object(error_handling.logger, "warning")
 
     response = error_handling.command_exception_response(exc)
+    assert isinstance(response, Response)
 
     assert response.status_code == 422
     body = json.loads(response.get_data(as_text=True))
