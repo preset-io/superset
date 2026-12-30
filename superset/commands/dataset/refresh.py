@@ -20,12 +20,14 @@ from typing import Optional
 
 from flask import current_app
 from flask_appbuilder.models.sqla import Model
+from sqlalchemy.exc import DBAPIError
 
 from superset import security_manager
 from superset.commands.base import BaseCommand
 from superset.commands.dataset.exceptions import (
     DatasetForbiddenError,
     DatasetNotFoundError,
+    DatasetRefreshConnectionError,
     DatasetRefreshFailedError,
 )
 from superset.commands.utils import raise_if_managed_externally
@@ -39,6 +41,28 @@ from superset.exceptions import (
 from superset.utils.decorators import on_error, transaction
 
 logger = logging.getLogger(__name__)
+
+# MySQL/MariaDB client error codes for a connection that was dropped:
+# 2006 "Server has gone away", 2013 "Lost connection to server during query".
+CONNECTION_DROPPED_ERROR_CODES = frozenset({2006, 2013})
+
+
+def is_connection_dropped_error(ex: BaseException | None) -> bool:
+    """Whether ``ex`` or anything in its cause/context chain is a dropped connection.
+
+    The driver error is often wrapped (e.g. in ``SupersetGenericDBErrorException``)
+    or replaced by a second error raised while the pool resets the dead connection,
+    so the whole chain is inspected.
+    """
+    seen: set[int] = set()
+    while ex is not None and id(ex) not in seen:
+        seen.add(id(ex))
+        if isinstance(ex, DBAPIError):
+            orig_args = getattr(ex.orig, "args", ())
+            if orig_args and orig_args[0] in CONNECTION_DROPPED_ERROR_CODES:
+                return True
+        ex = ex.__cause__ or ex.__context__
+    return False
 
 
 class RefreshDatasetCommand(BaseCommand):
@@ -86,6 +110,16 @@ class RefreshDatasetCommand(BaseCommand):
                 self._model.table_name,
                 ex.message,
             )
+        except Exception as ex:
+            if not is_connection_dropped_error(ex):
+                raise
+            logger.warning(
+                "Connection to the database was dropped while refreshing "
+                "dataset %s: %s",
+                self._model.table_name,
+                ex,
+            )
+            raise DatasetRefreshConnectionError() from ex
 
         # `fetch_metadata` writes the columns itself rather than going through
         # `DatasetDAO.update`, so neither of the mapping's own repairs runs. It

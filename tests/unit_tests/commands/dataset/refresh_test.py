@@ -49,11 +49,14 @@ import pytest
 from flask_appbuilder.security.sqla.models import Role, User
 from marshmallow import ValidationError
 from pytest_mock import MockerFixture
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from superset.commands.dataset.exceptions import (
     DatasetForbiddenError,
     DatasetNotFoundError,
+    DatasetRefreshConnectionError,
+    DatasetRefreshFailedError,
 )
 from superset.commands.dataset.refresh import RefreshDatasetCommand
 from superset.commands.dataset.update import UpdateDatasetCommand
@@ -391,3 +394,57 @@ def test_refresh_disarms_a_transform_the_new_default_datetime_column_holds(
     # `DatasetDAO.update` already does, for the same reason.
     assert transforms["event_time"] is None
     assert transforms["other_time"] is None
+
+
+@pytest.mark.parametrize("code", [2006, 2013])
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_refresh_connection_drop_raises_typed_error(
+    mocker: MockerFixture,
+    caplog: pytest.LogCaptureFixture,
+    code: int,
+    wrapped: bool,
+) -> None:
+    """A dropped source-DB connection (MySQL 2006/2013), bare or wrapped by
+    ``get_columns_description``, becomes ``DatasetRefreshConnectionError``
+    (a 422 at the API) and is logged at WARNING rather than ERROR."""
+    mock_dataset_dao = mocker.patch("superset.commands.dataset.refresh.DatasetDAO")
+    mock_model = mocker.MagicMock(is_managed_externally=False)
+    mock_model.table_name = "flaky_dataset"
+    driver_error = OperationalError("SELECT 1", {}, Exception(code, "gone away"))
+    if wrapped:
+        wrapper = SupersetGenericDBErrorException(message="gone away")
+        wrapper.__cause__ = driver_error
+        mock_model.fetch_metadata.side_effect = wrapper
+    else:
+        mock_model.fetch_metadata.side_effect = driver_error
+    mock_dataset_dao.find_by_id.return_value = mock_model
+    mocker.patch(
+        "superset.commands.dataset.refresh.security_manager.raise_for_editorship"
+    )
+
+    with caplog.at_level(logging.WARNING, logger="superset.commands.dataset.refresh"):
+        with pytest.raises(DatasetRefreshConnectionError):
+            RefreshDatasetCommand(model_id=1).run()
+
+    records = [r for r in caplog.records if "dropped" in r.message]
+    assert records
+    assert all(r.levelno == logging.WARNING for r in records)
+
+
+def test_refresh_other_operational_error_is_not_converted(
+    mocker: MockerFixture,
+) -> None:
+    """Only connection-drop codes are softened; other errors still propagate."""
+    mock_dataset_dao = mocker.patch("superset.commands.dataset.refresh.DatasetDAO")
+    mock_model = mocker.MagicMock(is_managed_externally=False)
+    mock_model.fetch_metadata.side_effect = OperationalError(
+        "SELECT 1", {}, Exception(1045, "Access denied")
+    )
+    mock_dataset_dao.find_by_id.return_value = mock_model
+    mocker.patch(
+        "superset.commands.dataset.refresh.security_manager.raise_for_editorship"
+    )
+
+    with pytest.raises(DatasetRefreshFailedError) as exc_info:
+        RefreshDatasetCommand(model_id=1).run()
+    assert not isinstance(exc_info.value, DatasetRefreshConnectionError)

@@ -47,6 +47,7 @@ from superset.commands.dataset.exceptions import (
     DatasetInvalidError,
     DatasetLogicalDuplicateError,
     DatasetNotFoundError,
+    DatasetRefreshConnectionError,
     DatasetRefreshFailedError,
     DatasetRestoreFailedError,
     DatasetSoftDeletedTwinExistsError,
@@ -992,6 +993,10 @@ class DatasetRestApi(SoftDeleteApiMixin, BaseSupersetModelRestApi):
             response = self.response_422(message=ex.normalized_messages())
         except DatasetSoftDeletedTwinExistsError as ex:
             response = self.response_422(message=str(ex))
+        except DatasetRefreshConnectionError as ex:
+            # Already logged at WARNING by the command; a dropped connection to
+            # the source database is transient, not an application error.
+            response = self.response_422(message=str(ex))
         except DatasetRefreshFailedError as ex:
             logger.exception(
                 "Error refreshing dataset during update %s: %s",
@@ -1257,6 +1262,8 @@ class DatasetRestApi(SoftDeleteApiMixin, BaseSupersetModelRestApi):
             return self.response_404()
         except DatasetForbiddenError:
             return self.response_403()
+        except DatasetRefreshConnectionError as ex:
+            return self.response_422(message=str(ex))
         except DatasetRefreshFailedError as ex:
             logger.error(
                 "Error refreshing dataset %s: %s",
