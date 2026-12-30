@@ -264,6 +264,15 @@ class DatasetRefreshFailedError(UpdateFailedError):
     message = _("Dataset could not be updated.")
 
 
+class DatasetRefreshConnectionError(DatasetRefreshFailedError):
+    """The source database dropped the connection during a column refresh."""
+
+    message = _(
+        "The connection to the database was lost while refreshing the dataset "
+        "columns. Please try again."
+    )
+
+
 class DatasetSamplesFailedError(CommandInvalidError):
     message = _("Samples for dataset could not be retrieved.")
 

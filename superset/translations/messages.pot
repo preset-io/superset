@@ -14370,6 +14370,9 @@ msgstr ""
 msgid "The configuration for the map layers"
 msgstr ""
 
+msgid "The connection to the database was lost while refreshing the dataset columns. Please try again."
+msgstr ""
+
 msgid "The corner radius of the chart background"
 msgstr ""
 
