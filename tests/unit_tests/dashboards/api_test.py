@@ -331,3 +331,40 @@ def test_export_status_is_never_cached(
 
     assert response.status_code == 200
     assert "no-store" in response.headers["Cache-Control"]
+
+
+def test_import_overwrite_validation_does_not_reach_global_handler(
+    app_context: None,
+    mocker: MockerFixture,
+) -> None:
+    """
+    An expected ``CommandInvalidError`` from the import command is returned as a
+    clean 422 by ``command_exception_response`` without being logged as a warning
+    by the global ``CommandException`` handler.
+    """
+    from marshmallow import ValidationError
+
+    from superset.commands.exceptions import CommandInvalidError
+    from superset.views import error_handling
+
+    exc = CommandInvalidError(
+        "Error importing dashboard",
+        [
+            ValidationError(
+                {
+                    "dashboards/dashboard.yaml": (
+                        "Dashboard already exists and `overwrite=true` was not passed"
+                    )
+                }
+            )
+        ],
+    )
+    warning = mocker.patch.object(error_handling.logger, "warning")
+
+    response = error_handling.command_exception_response(exc)
+
+    assert response.status_code == 422
+    body = json.loads(response.get_data(as_text=True))
+    assert body["errors"][0]["error_type"] == "GENERIC_COMMAND_ERROR"
+    assert body["errors"][0]["level"] == "warning"
+    warning.assert_not_called()
